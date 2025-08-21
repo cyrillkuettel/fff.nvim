@@ -59,4 +59,35 @@ function M.is_one_of(value, values)
   return false
 end
 
+--- Slice an array from start to end index (inclusive)
+--- @param tbl table Table to slice
+--- @param start_idx number Start index (1-based)
+--- @param end_idx number End index (1-based)
+--- @return table Sliced table
+function M.slice(tbl, start_idx, end_idx)
+  local result = {}
+  for i = start_idx, end_idx do
+    if tbl[i] then
+      table.insert(result, tbl[i])
+    end
+  end
+  return result
+end
+
+--- Notify with styled messages
+--- @param messages table Array of message parts, each can be {text, highlight_group}
+--- @param level number Log level (vim.log.levels)
+function M.notify(messages, level)
+  level = level or vim.log.levels.INFO
+  local text = ''
+  for _, msg in ipairs(messages) do
+    if type(msg) == 'table' then
+      text = text .. msg[1]
+    else
+      text = text .. msg
+    end
+  end
+  vim.notify(text, level)
+end
+
 return M

@@ -1,6 +1,3 @@
-local fuzzy = require('fff.fuzzy')
-if not fuzzy then error('Failed to load fff.fuzzy module. Ensure the Rust backend is compiled and available.') end
-
 local M = {}
 
 M.config = {}
@@ -166,41 +163,74 @@ function M.setup(config)
       log_file = vim.fn.stdpath('log') .. '/fff.log',
       log_level = 'info',
     },
+    prebuilt_binaries = {
+      download = true,
+      force_version = nil,
+      force_system_triple = nil,
+      ignore_version_mismatch = false,
+      proxy = {
+        url = nil,
+        from_env = true,
+      },
+      extra_curl_args = {},
+    },
   }
 
   local migrated_user_config = handle_deprecated_config(config)
   local merged_config = vim.tbl_deep_extend('force', default_config, migrated_user_config)
 
   M.config = merged_config
+  
+  -- Set up config module for download system
+  require('fff.config')._internal = merged_config
 
-  if merged_config.logging.enabled then
-    local log_success, log_error =
-      pcall(fuzzy.init_tracing, merged_config.logging.log_file, merged_config.logging.log_level)
-    if log_success then
-      M.log_file_path = log_error
-    else
-      vim.notify('Failed to initialize logging: ' .. (tostring(log_error) or 'unknown error'), vim.log.levels.WARN)
+  -- Ensure the backend binary is available
+  local download = require('fff.download')
+  download.ensure_downloaded(function(err, backend_available)
+    if err then
+      vim.notify('FFF: ' .. err, vim.log.levels.ERROR)
+      return
     end
-  end
+    
+    if not backend_available then
+      vim.notify('FFF: Backend not available', vim.log.levels.ERROR)
+      return
+    end
 
-  local db_path = merged_config.frecency.db_path or (vim.fn.stdpath('cache') .. '/fff_nvim')
-  local ok, result = pcall(fuzzy.init_db, db_path, true)
-  if not ok then vim.notify('Failed to initialize frecency database: ' .. result, vim.log.levels.WARN) end
+    -- Now we can safely load the fuzzy module
+    local fuzzy = require('fff.fuzzy')
+    if not fuzzy then 
+      vim.notify('Failed to load fff.fuzzy module. Ensure the Rust backend is compiled and available.', vim.log.levels.ERROR)
+      return
+    end
 
-  ok, result = pcall(fuzzy.init_file_picker, merged_config.base_path)
-  if not ok then
-    vim.notify('Failed to initialize file picker: ' .. result, vim.log.levels.ERROR)
-    return false
-  end
+    if merged_config.logging.enabled then
+      local log_success, log_error =
+        pcall(fuzzy.init_tracing, merged_config.logging.log_file, merged_config.logging.log_level)
+      if log_success then
+        M.log_file_path = log_error
+      else
+        vim.notify('Failed to initialize logging: ' .. (tostring(log_error) or 'unknown error'), vim.log.levels.WARN)
+      end
+    end
 
-  M.state.initialized = true
-  M.config = merged_config
+    local db_path = merged_config.frecency.db_path or (vim.fn.stdpath('cache') .. '/fff_nvim')
+    local ok, result = pcall(fuzzy.init_db, db_path, true)
+    if not ok then vim.notify('Failed to initialize frecency database: ' .. result, vim.log.levels.WARN) end
 
-  M.setup_commands()
-  M.setup_global_autocmds()
+    ok, result = pcall(fuzzy.init_file_picker, merged_config.base_path)
+    if not ok then
+      vim.notify('Failed to initialize file picker: ' .. result, vim.log.levels.ERROR)
+      return false
+    end
 
-  local git_utils = require('fff.git_utils')
-  git_utils.setup_highlights()
+    M.state.initialized = true
+    M.setup_commands()
+    M.setup_global_autocmds()
+
+    local git_utils = require('fff.git_utils')
+    git_utils.setup_highlights()
+  end)
 
   return true
 end
